@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -184,8 +186,12 @@ fun BottomSheet(
                     SheetHandle(drag)
                     content(drag)
                     if (tall) {
-                        androidx.compose.foundation.layout.Spacer(
-                            Modifier.height(with(density) { offset.value.coerceIn(0f, height).toDp() }),
+                        Spacer(
+                            Modifier.layout { measurable, constraints ->
+                                val h = offset.value.coerceIn(0f, height).roundToInt()
+                                val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                                layout(placeable.width, h) { placeable.place(0, 0) }
+                            },
                         )
                     }
                 }
