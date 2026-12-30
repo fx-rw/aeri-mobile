@@ -183,6 +183,11 @@ fun BottomSheet(
                 SheetGround {
                     SheetHandle(drag)
                     content(drag)
+                    if (tall) {
+                        androidx.compose.foundation.layout.Spacer(
+                            Modifier.height(with(density) { offset.value.coerceIn(0f, height).toDp() }),
+                        )
+                    }
                 }
             }
         }
