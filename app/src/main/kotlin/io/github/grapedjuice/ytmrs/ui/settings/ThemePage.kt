@@ -4,6 +4,10 @@ import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -164,7 +168,12 @@ private fun ColorSource(look: Look, prefs: LookPrefs) {
     Radio(stringResource(R.string.color_fixed), stringResource(R.string.color_fixed_detail), fixed != null, enabled = true) {
         if (fixed == null) prefs.setAccent(AccentChoice.Fixed(FixedAccents.first()))
     }
-    Row(Modifier.padding(start = 46.dp, end = 12.dp, top = 2.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    var pickingColor by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(start = 46.dp, end = 12.dp, top = 2.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         FixedAccents.forEachIndexed { i, rgb ->
             val on = rgb == fixed
             val label = stringResource(AccentNames[i])
@@ -177,10 +186,193 @@ private fun ColorSource(look: Look, prefs: LookPrefs) {
                 if (on) Box(Modifier.size(36.dp).border(2.dp, Ytm.text, CircleShape))
             }
         }
+        val customOn = fixed != null && fixed !in FixedAccents
+        val customLabel = stringResource(R.string.accent_custom)
+        Box(
+            Modifier.size(36.dp).minTouchTarget().semantics { contentDescription = customLabel }
+                .clickable(interactionSource = null, indication = null) { pickingColor = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (customOn) {
+                Box(Modifier.size(26.dp).background(opaque(fixed), CircleShape))
+                Box(Modifier.size(36.dp).border(2.dp, Ytm.text, CircleShape))
+            } else {
+                Box(
+                    Modifier.size(32.dp).border(1.5.dp, Ytm.dim, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val iconColor = Ytm.dim
+                    Canvas(Modifier.size(16.dp)) {
+                        val s = size.width / 24f
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.25f * s,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        )
+                        val paths = listOf(
+                            "m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12",
+                            "m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z",
+                            "m2 22 .414-.414",
+                        )
+                        val matrix = androidx.compose.ui.graphics.Matrix().apply { scale(s, s) }
+                        paths.forEach { d ->
+                            val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath()
+                            path.transform(matrix)
+                            drawPath(path, iconColor, style = stroke)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (pickingColor) {
+        CustomAccentDialog(
+            initialRgb = fixed ?: FixedAccents.first(),
+            onDismiss = { pickingColor = false },
+            onApply = { rgb ->
+                prefs.setAccent(AccentChoice.Fixed(rgb))
+                pickingColor = false
+            },
+        )
     }
 }
 
 private val AccentNames = listOf(R.string.accent_red, R.string.accent_orange, R.string.accent_green, R.string.accent_blue, R.string.accent_purple, R.string.accent_pink)
+
+@Composable
+private fun CustomAccentDialog(initialRgb: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
+    val hsv = remember {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(initialRgb or (0xFF shl 24), it) }
+    }
+    var hue by remember { androidx.compose.runtime.mutableFloatStateOf(hsv[0]) }
+    var sat by remember { androidx.compose.runtime.mutableFloatStateOf(hsv[1]) }
+    var value by remember { androidx.compose.runtime.mutableFloatStateOf(hsv[2]) }
+    val currentRgb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF
+    var hexText by remember { mutableStateOf("%06X".format(currentRgb)) }
+    val hexValid = hexText.length == 6
+    fun syncHex() {
+        hexText = "%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF)
+    }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.custom_color)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(40.dp).background(opaque(currentRgb), CircleShape).border(1.dp, Ytm.dim, CircleShape))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hexText,
+                        onValueChange = { raw ->
+                            val clean = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
+                            hexText = clean
+                            if (clean.length == 6) {
+                                val parsed = clean.toIntOrNull(16)
+                                if (parsed != null) {
+                                    val arr = FloatArray(3)
+                                    android.graphics.Color.colorToHSV(parsed or (0xFF shl 24), arr)
+                                    hue = arr[0]
+                                    sat = arr[1]
+                                    value = arr[2]
+                                }
+                            }
+                        },
+                        label = { Text(stringResource(R.string.hex_color)) },
+                        prefix = { Text("#") },
+                        isError = !hexValid,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 2D Saturation / Brightness square
+                val hueColor = Color.hsv(hue, 1f, 1f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                sat = (pos.x / size.width).coerceIn(0f, 1f)
+                                value = (1f - pos.y / size.height).coerceIn(0f, 1f)
+                                syncHex()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { pos ->
+                                    sat = (pos.x / size.width).coerceIn(0f, 1f)
+                                    value = (1f - pos.y / size.height).coerceIn(0f, 1f)
+                                    syncHex()
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    sat = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    value = (1f - change.position.y / size.height).coerceIn(0f, 1f)
+                                    syncHex()
+                                },
+                            )
+                        },
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                        val cx = sat * size.width
+                        val cy = (1f - value) * size.height
+                        drawCircle(Color.White, radius = 10.dp.toPx(), center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+                        drawCircle(opaque(currentRgb), radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(cx, cy))
+                    }
+                }
+                // Rainbow Hue bar
+                val rainbow = remember {
+                    listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                hue = (pos.x / size.width * 360f).coerceIn(0f, 360f)
+                                syncHex()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { pos ->
+                                    hue = (pos.x / size.width * 360f).coerceIn(0f, 360f)
+                                    syncHex()
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                                    syncHex()
+                                },
+                            )
+                        },
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(rainbow))
+                        val hx = (hue / 360f) * size.width
+                        drawCircle(Color.White, radius = 11.dp.toPx(), center = androidx.compose.ui.geometry.Offset(hx, size.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+                        drawCircle(hueColor, radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(hx, size.height / 2f))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onApply(currentRgb) }, enabled = hexValid) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
 
 /** The looks side by side, each as the app would be in it with the song that is playing. */
 @Composable
