@@ -11,8 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import io.github.grapedjuice.ytmrs.ui.sheetField
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -174,15 +176,16 @@ private fun ColorSource(look: Look, prefs: LookPrefs) {
         if (fixed == null) prefs.setAccent(AccentChoice.Fixed(FixedAccents.first()))
     }
     val ui = LocalUi.current
-    Row(
+    androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth().padding(start = 46.dp, end = 12.dp, top = 2.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         FixedAccents.forEachIndexed { i, rgb ->
             val on = rgb == fixed
             val label = stringResource(AccentNames[i])
             Box(
-                Modifier.weight(1f).height(36.dp).semantics { contentDescription = label }
+                Modifier.size(36.dp).minTouchTarget().semantics { contentDescription = label }
                     .selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) { prefs.setAccent(AccentChoice.Fixed(rgb)) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -193,7 +196,7 @@ private fun ColorSource(look: Look, prefs: LookPrefs) {
         val customOn = fixed != null && fixed !in FixedAccents
         val customLabel = stringResource(R.string.accent_custom)
         Box(
-            Modifier.weight(1f).height(36.dp).semantics { contentDescription = customLabel }
+            Modifier.size(36.dp).minTouchTarget().semantics { contentDescription = customLabel }
                 .selectable(customOn, interactionSource = null, indication = null, role = Role.RadioButton) {
                     ui.openCustomColor(fixed ?: FixedAccents.first()) { rgb -> prefs.setAccent(AccentChoice.Fixed(rgb)) }
                 },
@@ -251,6 +254,7 @@ internal fun CustomAccentSheetContent(initialRgb: Int, onDismiss: () -> Unit, on
     }
     val hueLabel = stringResource(R.string.hue)
     val satBriLabel = "${stringResource(R.string.saturation)} / ${stringResource(R.string.brightness)}"
+    val hexLabel = stringResource(R.string.hex_color)
 
     Column(
         Modifier
@@ -264,30 +268,37 @@ internal fun CustomAccentSheetContent(initialRgb: Int, onDismiss: () -> Unit, on
             Text(stringResource(R.string.custom_color), color = Ytm.text, style = tight(18.sp, FontWeight.SemiBold))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(40.dp).background(opaque(currentRgb), CircleShape).border(1.dp, Ytm.dim, CircleShape))
-                androidx.compose.material3.OutlinedTextField(
-                    value = hexText,
-                    onValueChange = { raw ->
-                        val stripped = raw.trim().removePrefix("#").removePrefix("0x").removePrefix("0X")
-                        val clean = stripped.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }
-                        val trimmed = if (clean.length > 6) clean.takeLast(6) else clean
-                        hexText = trimmed
-                        if (trimmed.length == 6) {
-                            val parsed = trimmed.toIntOrNull(16)
-                            if (parsed != null) {
-                                val arr = FloatArray(3)
-                                android.graphics.Color.colorToHSV(parsed or (0xFF shl 24), arr)
-                                hue = arr[0]
-                                sat = arr[1]
-                                value = arr[2]
-                            }
-                        }
-                    },
-                    label = { Text(stringResource(R.string.hex_color)) },
-                    prefix = { Text("#") },
-                    isError = !hexValid,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(
+                    Modifier.weight(1f).sheetField(Ytm.corners.button(22), 44.dp, 14.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("#", color = Ytm.dim, style = tight(15.sp, FontWeight.Medium))
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = hexText,
+                            onValueChange = { raw ->
+                                val stripped = raw.trim().removePrefix("#").removePrefix("0x").removePrefix("0X")
+                                val clean = stripped.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }
+                                val trimmed = if (clean.length > 6) clean.takeLast(6) else clean
+                                hexText = trimmed
+                                if (trimmed.length == 6) {
+                                    val parsed = trimmed.toIntOrNull(16)
+                                    if (parsed != null) {
+                                        val arr = FloatArray(3)
+                                        android.graphics.Color.colorToHSV(parsed or (0xFF shl 24), arr)
+                                        hue = arr[0]
+                                        sat = arr[1]
+                                        value = arr[2]
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = tight(15.sp, FontWeight.Medium).copy(color = if (hexValid) Ytm.text else Color(0xFFFF4D4D)),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Ytm.accent),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = hexLabel },
+                        )
+                    }
+                }
             }
             // 2D Saturation / Brightness square
             val hueColor = Color.hsv(hue, 1f, 1f)
@@ -299,6 +310,7 @@ internal fun CustomAccentSheetContent(initialRgb: Int, onDismiss: () -> Unit, on
                     .semantics {
                         contentDescription = satBriLabel
                         stateDescription = "${(sat * 100).toInt()}%, ${(value * 100).toInt()}%"
+                        progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f)
                         setProgress { target ->
                             value = target.coerceIn(0f, 1f)
                             syncHex()
@@ -352,6 +364,7 @@ internal fun CustomAccentSheetContent(initialRgb: Int, onDismiss: () -> Unit, on
                     .semantics {
                         contentDescription = hueLabel
                         stateDescription = "${hue.toInt()}°"
+                        progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(hue, 0f..360f)
                         setProgress { target ->
                             hue = (target.coerceIn(0f, 1f) * 360f)
                             syncHex()
