@@ -1036,7 +1036,6 @@ fun DownloadsPage(entry: Entry, model: AppModel) {
     val ui = LocalUi.current
     val ready by ui.offline.ready.collectAsState()
     val downloaded by ui.offline.index.entries.collectAsState()
-    val savedLists by ui.offline.lists.entries.collectAsState()
     val online by model.services.online.collectAsState()
     val content = LocalContentFilter.current.withVideos()
     val tracks = remember(downloaded, content) { content.tracks(downloaded.map { it.track }) }
